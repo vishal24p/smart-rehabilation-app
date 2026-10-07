@@ -16,6 +16,27 @@ import kotlin.math.floor
 
 internal fun sessionZeroNumber(progress: Double) = (3 - floor(progress.coerceIn(0.0, 1.0) * 3).toInt()).coerceIn(1, 3)
 
+internal class InlineReferenceReturnState {
+    var returning by mutableStateOf(false); private set
+    var error by mutableStateOf<String?>(null); private set
+    fun canLeave(connection: WearableController, busy: Boolean) = !busy && !returning && !connection.state.value.commandPending
+    suspend fun leave(connection: WearableController, busy: Boolean): Boolean {
+        if (!canLeave(connection, busy)) return false
+        returning = true; error = null
+        return try {
+            if (connection.state.value.thigh?.state in setOf("zeroing", "recording", "reference_ready")) {
+                connection.sendSessionCommand("thigh_cancel")
+                if (connection.state.value.commandError != null) return false
+                if (connection.state.value.thigh?.state in setOf("zeroing", "recording", "reference_ready")) {
+                    error = "Recording not cancelled. Retry returning."
+                    return false
+                }
+            }
+            true
+        } finally { returning = false }
+    }
+}
+
 @Composable fun SessionZeroCountdown(progress: Double) {
     Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Setting session zero", style = MaterialTheme.typography.titleLarge)
@@ -41,7 +62,7 @@ internal fun sessionZeroNumber(progress: Double) = (3 - floor(progress.coerceIn(
     var began by remember(exerciseId) { mutableStateOf(false) }
     var starting by remember(exerciseId) { mutableStateOf(false) }
     var settingReference by remember(exerciseId) { mutableStateOf(false) }
-    var returningReference by remember(exerciseId) { mutableStateOf(false) }
+    val referenceReturn = remember(exerciseId) { InlineReferenceReturnState() }
     LaunchedEffect(reference) { savedReference = reference }
     LaunchedEffect(store, exerciseId, reload) {
         if (store != null) {
@@ -57,27 +78,30 @@ internal fun sessionZeroNumber(progress: Double) = (3 - floor(progress.coerceIn(
     LaunchedEffect(hasAttempt, busy, needsRetry, snapshot, starting) {
         if (managed && began && !starting && !hasAttempt && !busy && !needsRetry && snapshot?.result == null) began = false
     }
-    fun leaveReference() {
-        if (returningReference) return
-        returningReference = true
-        scope.launch {
-            try {
-                if (connection.state.value.thigh?.state in setOf("zeroing", "recording", "reference_ready")) connection.sendSessionCommand("thigh_cancel")
-                settingReference = false; reload++
-            } finally { returningReference = false }
-        }
-    }
     if (settingReference && store != null) {
+        val form = remember(connection, store, exerciseId) { ReferenceScreenState(exerciseId, store::loadReferences, store::saveReference) }
+        LaunchedEffect(form) { form.load() }
+        RouteConnectionEffect(connection, disconnectOnDispose = false)
+        fun leaveReference() {
+            scope.launch {
+                if (referenceReturn.leave(connection, busy || starting || form.loading || form.saving)) {
+                    settingReference = false; reload++
+                }
+            }
+        }
+        // Consume Back while work is pending, using the same decision as the visible Return button.
         BackHandler { leaveReference() }
-        OutlinedButton(onClick = { leaveReference() }, enabled = !returningReference && !sensor.commandPending,
+        OutlinedButton(onClick = { leaveReference() },
+            enabled = referenceReturn.canLeave(connection, busy || starting || form.loading || form.saving),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Return to exercise") }
-        ExerciseReferenceScreen(connection, store, exerciseId, disconnectOnDispose = false)
+        referenceReturn.error?.let { StatusText(it) }
+        ReferenceContent(connection, form)
         return
     }
     val current = snapshot?.takeIf { it.exerciseId == exerciseId && (!managed || began ||
         (it.state == "interrupted" && it.result == null) || (starting && it.state in setOf("zeroing", "active"))) }
     val state = current?.state
-    val pending = sensor.commandPending || starting || busy || returningReference
+    val pending = sensor.commandPending || starting || busy || referenceReturn.returning
     val live = sensor.status == WearableStatus.live
     val hasThigh = sensor.latest?.thighAccel != null
     val running = state in setOf("zeroing", "active")
