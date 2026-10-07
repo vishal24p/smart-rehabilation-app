@@ -36,6 +36,27 @@ internal fun json(value: Map<String, Any?>): String {
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class WearableControllerTest {
+    @Test fun cancelledCommandCallerKeepsExclusionUntilNativeCompletion() = runTest {
+        val native = CompletableDeferred<String>()
+        var submissions = 0
+        val controller = WearableController(this, {}, { null }, { submissions++; native.await() }, {}, { 0 })
+        controller.connect()
+        controller.acceptEvent(json(sample()))
+        val caller = launch { controller.sendSessionCommand("standing") }
+        runCurrent()
+        caller.cancel()
+        caller.join()
+        assertTrue(caller.isCancelled)
+        assertTrue(controller.state.value.commandPending)
+        controller.sendSessionCommand("standing")
+        assertEquals(1, submissions)
+        native.complete(json(analytics("ready")))
+        runCurrent()
+        assertFalse(controller.state.value.commandPending)
+        assertEquals(RehabState.ready, controller.state.value.analytics?.state)
+        assertTrue(caller.isCancelled)
+    }
+
     @Test fun orchestrationObservesEveryRapidAnalyticsTransition() = runTest {
         val controller = WearableController(this, {}, { null }, { json(analytics()) }, {}, { 0 })
         val transitions = mutableListOf<String>()

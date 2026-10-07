@@ -6,25 +6,8 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 class RehabStore(private val native: ExerciseReferenceStore) {
-    private val worker = Executors.newSingleThreadExecutor { Thread(it, "rehab-storage") }
-    private var closed = false
-
-    private suspend fun <T> operation(block: () -> T): T = suspendCancellableCoroutine { continuation ->
-        synchronized(worker) {
-            if (closed) {
-                continuation.resumeWithException(IllegalStateException("Storage is closed."))
-            } else worker.execute {
-                if (continuation.isActive) {
-                    try {
-                        val result = block()
-                        if (continuation.isActive) continuation.resume(result)
-                    } catch (error: Exception) {
-                        if (continuation.isActive) continuation.resumeWithException(error)
-                    }
-                }
-            }
-        }
-    }
+    private val worker = StorageWorker(native::close)
+    private suspend fun <T> operation(block: () -> T): T = worker.operation(block)
 
     suspend fun loadReferences(): List<ExerciseReference> = operation { immutable(native.load().map(ExerciseReference::fromJson)) }
     suspend fun saveReference(value: ExerciseReference): ExerciseReference = operation { ExerciseReference.fromJson(native.save(ExerciseReference.fromJson(value.toJson()).toJson())) }
@@ -38,12 +21,34 @@ class RehabStore(private val native: ExerciseReferenceStore) {
     }
     suspend fun loadGait(): GaitReference? = operation { native.loadGait()?.let(GaitReference::fromJson) }
     suspend fun saveGait(value: GaitReference): GaitReference = operation { GaitReference.fromJson(native.saveGait(GaitReference.fromJson(value.toJson()).toJson())) }
+    fun close() = worker.close()
+}
+
+internal class StorageWorker(private val closeNative: () -> Unit) {
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "rehab-storage") }
+    private var closed = false
+
+    suspend fun <T> operation(block: () -> T): T = suspendCancellableCoroutine { continuation ->
+        synchronized(worker) {
+            if (closed) {
+                continuation.resumeWithException(IllegalStateException("Storage is closed."))
+            } else worker.execute {
+                // Accepted work must drain before database closure even when its waiter was canceled.
+                try {
+                    val result = block()
+                    if (continuation.isActive) continuation.resume(result)
+                } catch (error: Exception) {
+                    if (continuation.isActive) continuation.resumeWithException(error)
+                }
+            }
+        }
+    }
 
     fun close() {
         synchronized(worker) {
             if (closed) return
             closed = true
-            worker.execute { native.close() }
+            worker.execute(closeNative)
             worker.shutdown()
         }
     }

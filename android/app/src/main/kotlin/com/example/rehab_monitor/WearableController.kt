@@ -97,20 +97,23 @@ class WearableController(
         }
         val token = generation
         snapshot = state.value.copy(commandPending = true, commandError = null)
-        try {
-            val payload = buildMap<String, Any?> { put("action", action); if (config != null) put("config", config) }
-            val response = commandNative(payload)
-            if (token != generation) return
-            acceptAnalytics(RehabAnalytics.fromJson(decodeJson(response)))
-            if (action == "start" && state.value.analytics?.state == RehabState.active) {
-                snapshot = state.value.copy(analytics = state.value.analytics?.copy(summary = null))
+        // Caller cancellation cannot cancel an already-submitted native command or release exclusion.
+        scope.async(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                val payload = buildMap<String, Any?> { put("action", action); if (config != null) put("config", config) }
+                val response = commandNative(payload)
+                if (token != generation) return@async
+                acceptAnalytics(RehabAnalytics.fromJson(decodeJson(response)))
+                if (action == "start" && state.value.analytics?.state == RehabState.active) {
+                    snapshot = state.value.copy(analytics = state.value.analytics?.copy(summary = null))
+                }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (token == generation) snapshot = state.value.copy(commandError = error.message ?: "Session command failed. Check readings and retry.")
+            } finally {
+                if (token == generation) snapshot = state.value.copy(commandPending = false)
             }
-        } catch (error: Exception) {
-            if (error is CancellationException) throw error
-            if (token == generation) snapshot = state.value.copy(commandError = error.message ?: "Session command failed. Check readings and retry.")
-        } finally {
-            if (token == generation) snapshot = state.value.copy(commandPending = false)
-        }
+        }.await()
     }
 
     suspend fun disconnect() {
