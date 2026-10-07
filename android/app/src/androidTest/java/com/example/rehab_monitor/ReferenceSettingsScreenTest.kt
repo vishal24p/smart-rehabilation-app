@@ -57,6 +57,10 @@ class ReferenceSettingsScreenTest {
             compose.onNodeWithText("Reference saved").assertExists()
             assertEquals(60.0, saved.peakDeg, 0.0)
             assertEquals(listOf("thigh_reference_begin", "thigh_reference_finish", "thigh_cancel"), commands)
+            compose.runOnIdle { connection.acceptEvent(sampleEvent(ThighAnalytics("reference_ready", "squat", recordedPeakDeg = 70.0))) }
+            compose.onNodeWithText("Cancel recording").performScrollTo().performClick()
+            assertEquals(60.0, saved.peakDeg, 0.0)
+            assertEquals("thigh_cancel", commands.last())
         } finally { scope.cancel() }
     }
 

@@ -4,6 +4,8 @@ import com.example.rehab_monitor.ui.ReferenceScreenState
 import com.example.rehab_monitor.ui.SettingsScreenState
 import com.example.rehab_monitor.ui.sessionZeroNumber
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -99,5 +101,31 @@ class ReferenceSettingsTest {
         assertEquals(1, sessionZeroNumber(.8))
         assertEquals(1, sessionZeroNumber(1.0))
         assertEquals(3, sessionZeroNumber(0.0))
+    }
+
+    @Test fun captureTransitionsInsideCommandAcknowledgementSaveOnce() = runTest {
+        var writes = 0
+        val form = SettingsScreenState({ AppSettings("right", repTargets = mapOf("squat" to 14, "sit_to_stand" to 7)) }, { writes++; it })
+        form.load()
+        lateinit var connection: WearableController
+        connection = WearableController(this, {}, { null }, {
+            connection.acceptEvent(json(mapOf("type" to "analytics", "analytics" to analytics("heel_zero"))))
+            json(analytics().plus(mapOf("progress" to 1.0, "heel_zero" to zero)))
+        }, {}, { 0 })
+        connection.connect(); connection.acceptEvent(json(sample().plus("fsr_left" to 11)))
+        val listener: (WearableState) -> Unit = { sensor ->
+            form.observeCapture(sensor)?.let { baseline -> launch(start = CoroutineStart.UNDISPATCHED) { form.saveBaseline(baseline) } }
+        }
+        connection.addListener(listener)
+        form.beginCapture(connection.state.value.analytics)
+        connection.sendSessionCommand("heel_zero")
+        form.captureAcknowledged(connection.state.value)
+        assertEquals(1, writes)
+        assertFalse(form.capturing)
+        assertNull(form.error)
+        assertEquals("Baseline saved", form.message)
+        assertEquals(mapOf("squat" to 14, "sit_to_stand" to 7), form.settings.repTargets)
+        assertEquals("right", form.settings.injuredLeg)
+        connection.removeListener(listener)
     }
 }

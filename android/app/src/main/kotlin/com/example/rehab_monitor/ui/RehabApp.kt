@@ -50,9 +50,12 @@ import kotlinx.coroutines.launch
                 Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(24.dp).imePadding(),
                     verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text(labels[destination], style = MaterialTheme.typography.headlineMedium)
-                    // Feature destinations are replaced by subsequent migration tasks.
-                    if (destination == 0) NativeHomeSummary(store)
-                    else Text("Connect your wearable to begin.", style = MaterialTheme.typography.bodyLarge)
+                    when (destination) {
+                        0 -> NativeHomeSummary(store)
+                        1 -> ExerciseReferenceScreen(connection, store)
+                        3 -> SettingsScreen(connection, store)
+                        else -> Text("Connect your wearable to begin.", style = MaterialTheme.typography.bodyLarge)
+                    }
                 }
             }
         }
