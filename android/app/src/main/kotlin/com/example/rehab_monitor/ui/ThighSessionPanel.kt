@@ -16,7 +16,13 @@ import kotlin.math.floor
 
 internal fun sessionZeroNumber(progress: Double) = (3 - floor(progress.coerceIn(0.0, 1.0) * 3).toInt()).coerceIn(1, 3)
 
-internal fun workoutThighSnapshot(live: ThighAnalytics?, completedAttempt: WorkoutAttempt?): ThighAnalytics? = live
+internal fun workoutThighSnapshot(live: ThighAnalytics?, completedAttempt: WorkoutAttempt?): ThighAnalytics? {
+    val result = completedAttempt?.result ?: return live
+    return ThighAnalytics(if (result.outcome == "interrupted") "interrupted" else "ended", completedAttempt.exerciseId,
+        reason = live?.reason, tiltDeg = live?.tiltDeg, referencePeakDeg = result.referencePeakDeg,
+        latestPeakDeg = result.latestPeakDeg, differenceDeg = result.differenceDeg,
+        repetitions = result.repetitions, result = result)
+}
 
 internal class InlineReferenceReturnState {
     var returning by mutableStateOf(false); private set
@@ -53,7 +59,8 @@ internal class InlineReferenceReturnState {
     store: RehabStore? = null, hasAttempt: Boolean = false, busy: Boolean = false,
     needsRetry: Boolean = false, canChoose: Boolean = true, error: String? = null,
     onRetry: (() -> Unit)? = null, onReturn: (() -> Unit)? = null,
-    onReferenceChanged: ((ExerciseReference?) -> Unit)? = null) {
+    onReferenceChanged: ((ExerciseReference?) -> Unit)? = null,
+    completedAttempt: WorkoutAttempt? = null) {
     val sensor by connection.state.collectAsState()
     val scope = rememberCoroutineScope()
     val managed = onStart != null
@@ -77,8 +84,8 @@ internal class InlineReferenceReturnState {
         }
     }
     val snapshot = sensor.thigh
-    LaunchedEffect(hasAttempt, busy, needsRetry, snapshot, starting) {
-        if (managed && began && !starting && !hasAttempt && !busy && !needsRetry && snapshot?.result == null) began = false
+    LaunchedEffect(hasAttempt, busy, needsRetry, snapshot, starting, completedAttempt) {
+        if (managed && began && !starting && !hasAttempt && !busy && !needsRetry && snapshot?.result == null && completedAttempt == null) began = false
     }
     if (settingReference && store != null) {
         val form = remember(connection, store, exerciseId) { ReferenceScreenState(exerciseId, store::loadReferences, store::saveReference) }
@@ -101,7 +108,7 @@ internal class InlineReferenceReturnState {
         return
     }
     val current = workoutThighSnapshot(snapshot?.takeIf { it.exerciseId == exerciseId && (!managed || began ||
-        (it.state == "interrupted" && it.result == null) || (starting && it.state in setOf("zeroing", "active"))) }, null)
+        (it.state == "interrupted" && it.result == null) || (starting && it.state in setOf("zeroing", "active"))) }, completedAttempt)
     val state = current?.state
     val pending = sensor.commandPending || starting || busy || referenceReturn.returning
     val live = sensor.status == WearableStatus.live
@@ -138,7 +145,7 @@ internal class InlineReferenceReturnState {
                 "ended_early" -> "Exercise ended early"
                 else -> "Exercise interrupted"
             }) }
-            if (!managed || !began) Button(onClick = {
+            if (!managed || (!began && completedAttempt == null)) Button(onClick = {
                 starting = true
                 scope.launch {
                     try {
@@ -160,7 +167,7 @@ internal class InlineReferenceReturnState {
             ThighMetric("Thigh tilt", current?.tiltDeg)
             ThighMetric("Latest range", current?.latestPeakDeg)
             ThighMetric("Reference difference", current?.differenceDeg)
-            if (managed && began && !hasAttempt) Button(onClick = { onReturn?.invoke() }, enabled = !pending && !needsRetry && onReturn != null,
+            if (managed && (began || completedAttempt != null) && !hasAttempt) Button(onClick = { onReturn?.invoke() }, enabled = !pending && !needsRetry && onReturn != null,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Return to session") }
             if (busy) StatusText("Saving exercise…")
         }

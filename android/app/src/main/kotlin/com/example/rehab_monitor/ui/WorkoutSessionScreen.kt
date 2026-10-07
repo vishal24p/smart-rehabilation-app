@@ -95,6 +95,8 @@ import kotlin.math.abs
             OutlinedButton(onClick = { finish() }, enabled = state.canChoose && !finishing,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("End session") }
         } else key(exerciseId) {
+            val previousAttemptCount = remember { state.preview?.exercises?.size ?: 0 }
+            val completedAttempt = state.preview?.exercises?.getOrNull(previousAttemptCount)?.takeIf { it.exerciseId == exerciseId }
             // Dispatch through BackHandler so the inline recorder gets the same cancellation barrier.
             TextButton(onClick = { back?.onBackPressed() ?: exerciseBack() }) { Text("Back to session") }
             Text(exerciseNames.getValue(exerciseId!!), style = MaterialTheme.typography.headlineMedium)
@@ -105,7 +107,7 @@ import kotlin.math.abs
                 hasAttempt = state.hasAttempt, busy = state.busy, needsRetry = state.needsRetry,
                 canChoose = state.canChoose, error = state.error,
                 onRetry = { scope.launch { controller.retry() } }, onReturn = { exerciseBack() },
-                onReferenceChanged = { reference = it })
+                onReferenceChanged = { reference = it }, completedAttempt = completedAttempt)
             HeelPressure(controller.connection, store)
         }
     }
