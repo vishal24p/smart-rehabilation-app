@@ -16,6 +16,8 @@ import kotlin.math.floor
 
 internal fun sessionZeroNumber(progress: Double) = (3 - floor(progress.coerceIn(0.0, 1.0) * 3).toInt()).coerceIn(1, 3)
 
+internal fun workoutThighSnapshot(live: ThighAnalytics?, completedAttempt: WorkoutAttempt?): ThighAnalytics? = live
+
 internal class InlineReferenceReturnState {
     var returning by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
@@ -98,8 +100,8 @@ internal class InlineReferenceReturnState {
         ReferenceContent(connection, form)
         return
     }
-    val current = snapshot?.takeIf { it.exerciseId == exerciseId && (!managed || began ||
-        (it.state == "interrupted" && it.result == null) || (starting && it.state in setOf("zeroing", "active"))) }
+    val current = workoutThighSnapshot(snapshot?.takeIf { it.exerciseId == exerciseId && (!managed || began ||
+        (it.state == "interrupted" && it.result == null) || (starting && it.state in setOf("zeroing", "active"))) }, null)
     val state = current?.state
     val pending = sensor.commandPending || starting || busy || referenceReturn.returning
     val live = sensor.status == WearableStatus.live

@@ -5,6 +5,7 @@ import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.Instant
+import com.example.rehab_monitor.ui.workoutThighSnapshot
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class WorkoutControllerTest {
@@ -55,6 +56,31 @@ class WorkoutControllerTest {
     companion object {
         fun result(reps: Int = 2, target: Int = 2, outcome: String = "target_reached") =
             ThighExerciseResult(reps, target, 12.5, if (reps == 0) null else 45.0, 50.0, if (reps == 0) null else -5.0, outcome)
+    }
+
+    @Test fun completedChildKeepsSavedOrPendingResultAcrossActualReconnectIdleSample() = runTest {
+        for (saveFails in listOf(false, true)) {
+            val rig = Rig(this); rig.begin(); rig.emit("active"); rig.failSave = saveFails
+            rig.emit("ended", frozen = result()); runCurrent()
+            val attempt = rig.owner.preview!!.exercises.single()
+            rig.owner.interrupt()
+            rig.connection.connect()
+            rig.connection.acceptEvent(json(sample().plus("analytics" to (analytics() +
+                ("thigh" to ThighAnalytics("idle").toJson())))))
+            val live = rig.connection.state.value.thigh
+            assertEquals("idle", live!!.state); assertNull(live.result)
+            val display = workoutThighSnapshot(live, attempt)!!
+            assertEquals(attempt.result, display.result)
+            assertEquals(2, display.repetitions)
+            assertEquals(45.0, display.latestPeakDeg!!, 0.0)
+            assertEquals(-5.0, display.differenceDeg!!, 0.0)
+            assertEquals("ended", display.state)
+            assertEquals(saveFails, rig.owner.needsRetry)
+            assertEquals(2, rig.writes.size)
+            // A new child/never-active cancelled zero has no terminal attempt to freeze.
+            assertEquals(live, workoutThighSnapshot(live, null))
+            rig.owner.dispose()
+        }
     }
 
     @Test fun failedCreationRetriesExactIdentityAndBlocksSelection() = runTest {

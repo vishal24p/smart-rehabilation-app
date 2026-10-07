@@ -164,7 +164,7 @@ class WorkoutScreenTest {
         } finally { store.close(); scope.cancel() }
     }
 
-    @Test fun pendingResultBackStaysAndFrozenRetryReturnsWithoutDisconnect() = runBlocking {
+    @Test fun pendingAndSavedChildStayFrozenThroughReconnectUntilReturn() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val store = store(); store.saveReference(reference)
         val gate = CompletableDeferred<Unit>(); var fail = true
@@ -193,12 +193,33 @@ class WorkoutScreenTest {
             compose.onNodeWithText("Choose an exercise").assertDoesNotExist()
             compose.onNodeWithText("Exercise completed").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Start exercise").assertDoesNotExist()
+            compose.onNodeWithText("Disconnect").performScrollTo().performClick()
+            compose.waitUntil(5000) { !connection.state.value.commandPending }
+            compose.onNodeWithText("Retry connection").performScrollTo().performClick()
+            compose.runOnIdle { connection.acceptEvent(sample(ThighAnalytics("idle"))) }
+            compose.onNodeWithContentDescription("Completed repetitions: 2 of 2").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("45.0°").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("-5.0°").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Exercise completed").assertExists()
+            compose.onNodeWithText("Start exercise").assertDoesNotExist()
             fail = false; compose.onNodeWithText("Retry saving").performScrollTo().performClick()
             compose.waitUntil(5000) { !owner.hasAttempt }
             assertEquals(attempt, owner.record!!.exercises.single()); assertEquals(3, writes)
+            compose.onNodeWithText("Disconnect").performScrollTo().performClick()
+            compose.waitUntil(5000) { !connection.state.value.commandPending }
+            compose.onNodeWithText("Retry connection").performScrollTo().performClick()
+            compose.runOnIdle { connection.acceptEvent(sample(ThighAnalytics("idle"))) }
+            compose.onNodeWithContentDescription("Completed repetitions: 2 of 2").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("45.0°").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("-5.0°").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Start exercise").assertDoesNotExist()
             compose.onNodeWithText("Return to session").performScrollTo().performClick()
             compose.onNodeWithText("Choose an exercise").assertExists()
             assertEquals(WearableStatus.live, connection.state.value.status)
+            compose.onNodeWithText("Squat").performClick()
+            compose.onNodeWithText("Start exercise").performScrollTo().assertIsEnabled()
+            compose.onNodeWithContentDescription("Completed repetitions: 0 of 2").assertExists()
+            compose.onNodeWithText("Exercise completed").assertDoesNotExist()
         } finally { store.close(); scope.cancel() }
     }
 
