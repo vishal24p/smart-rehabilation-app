@@ -12,28 +12,35 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.rehab_monitor.RehabStore
 import com.example.rehab_monitor.WearableController
-import com.example.rehab_monitor.WorkoutSession
-import kotlinx.coroutines.CancellationException
+import com.example.rehab_monitor.WorkoutController
 import kotlinx.coroutines.launch
 
 @Composable fun RehabApp(connection: WearableController, store: RehabStore) {
     var destination by rememberSaveable { mutableIntStateOf(0) }
+    var workout by remember { mutableStateOf<WorkoutController?>(null) }
+    var gait by rememberSaveable { mutableStateOf(false) }
+    var reviewing by remember { mutableStateOf(false) }
+    val savedScreens = rememberSaveableStateHolder()
     val labels = listOf("Home", "Register", "Sensors", "Settings")
     val icons = listOf(Icons.Default.Home, Icons.Default.Add, Icons.Default.Info, Icons.Default.Settings)
     val scope = rememberCoroutineScope()
     fun navigate(next: Int) {
-        if (destination == next) return
+        if (destination == next || workout != null || gait || reviewing) return
         scope.launch { if (destination != 0) connection.disconnect(); destination = next }
     }
-    BackHandler(destination != 0) { navigate(0) }
+    BackHandler(destination != 0 || gait) {
+        if (gait) scope.launch { connection.disconnect(); gait = false } else navigate(0)
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
         Scaffold(contentWindowInsets = WindowInsets.safeDrawing, bottomBar = {
-            if (!wide) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            if (!wide && workout == null && !gait && !reviewing) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 labels.forEachIndexed { index, label ->
                     NavigationBarItem(selected = destination == index, onClick = { navigate(index) },
                         icon = { Icon(icons[index], contentDescription = null) }, label = { Text(label) })
@@ -41,42 +48,37 @@ import kotlinx.coroutines.launch
             }
         }) { padding ->
             Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-                if (wide) NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                if (wide && workout == null && !gait && !reviewing) NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                     labels.forEachIndexed { index, label ->
                         NavigationRailItem(selected = destination == index, onClick = { navigate(index) },
                             icon = { Icon(icons[index], contentDescription = null) }, label = { Text(label) })
                     }
                 }
-                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(24.dp).imePadding(),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(labels[destination], style = MaterialTheme.typography.headlineMedium)
-                    when (destination) {
-                        0 -> NativeHomeSummary(store)
-                        1 -> ExerciseReferenceScreen(connection, store)
-                        3 -> SettingsScreen(connection, store)
-                        else -> Text("Connect your wearable to begin.", style = MaterialTheme.typography.bodyLarge)
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                    val route = if (workout != null) "workout" else if (gait) "gait" else "tab-$destination"
+                    savedScreens.SaveableStateProvider(route) {
+                        val scroll = rememberScrollState()
+                        val routeChanged: () -> Unit = { scope.launch { scroll.scrollTo(0) }; Unit }
+                        Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().fillMaxHeight().verticalScroll(scroll).padding(24.dp).imePadding(),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            when {
+                                workout != null -> WorkoutSessionScreen(workout!!, store, onFinished = { workout = null }, onRouteChanged = routeChanged)
+                                gait -> { Text("Gait analysis", style = MaterialTheme.typography.headlineMedium); Text("Connect your wearable to begin.") }
+                                destination == 0 -> SessionHomeScreen(connection, store, onWorkout = { workout = it }, onGait = { gait = true },
+                                    onReviewingChanged = { reviewing = it }, onRouteChanged = routeChanged)
+                                else -> {
+                                    Text(labels[destination], style = MaterialTheme.typography.headlineMedium)
+                                    when (destination) {
+                                        1 -> ExerciseReferenceScreen(connection, store)
+                                        3 -> SettingsScreen(connection, store)
+                                        else -> Text("Connect your wearable to begin.", style = MaterialTheme.typography.bodyLarge)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable private fun NativeHomeSummary(store: RehabStore) {
-    var sessions by remember { mutableStateOf<List<WorkoutSession>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var reload by remember { mutableIntStateOf(0) }
-    LaunchedEffect(store, reload) {
-        try { sessions = store.loadSessions(); error = null }
-        catch (failure: Exception) {
-            if (failure is CancellationException) throw failure
-            error = "Could not load saved sessions. Retry."
-        }
-    }
-    when {
-        error != null -> { Text(error!!); Button(onClick = { reload++ }) { Text("Retry") } }
-        sessions == null -> CircularProgressIndicator()
-        sessions!!.isEmpty() -> Text("No sessions yet")
-        else -> sessions!!.forEach { Text("${it.startedAt.atZone(java.time.ZoneId.systemDefault()).toLocalDate()} · ${it.totalReps} repetitions") }
     }
 }
