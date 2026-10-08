@@ -109,37 +109,14 @@ import kotlin.math.abs
                 onRetry = { scope.launch { controller.retry() } }, onReturn = { exerciseBack() },
                 onReferenceChanged = { reference = it }, completedAttempt = completedAttempt)
             HeelPressure(controller.connection, store)
+            SensorDetails(controller.connection)
         }
     }
 }
 
 @Composable private fun WorkoutConnection(controller: WorkoutController) {
-    val connection = controller.connection
-    val sensor by connection.state.collectAsState()
-    val scope = rememberCoroutineScope()
-    var help by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StatusText(when (sensor.status) {
-            WearableStatus.idle -> "Ready to connect"
-            WearableStatus.connecting -> "Connecting"
-            WearableStatus.receiving -> "Waiting for readings"
-            WearableStatus.live -> "Live"
-            WearableStatus.reconnecting -> "Reconnecting"
-            WearableStatus.disconnected -> "Disconnected"
-            WearableStatus.error -> "Connection needs attention"
-            WearableStatus.unsupported -> "Android app required"
-        })
-        Button(onClick = { scope.launch { if (sensor.active) controller.interrupt() else connection.connect(scaleConfirmed = true) } },
-            enabled = !sensor.commandPending && !controller.busy && sensor.status != WearableStatus.unsupported,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-            Text(if (sensor.active) "Disconnect" else if (sensor.status == WearableStatus.idle) "Connect wearable" else "Retry connection")
-        }
-        if (sensor.status != WearableStatus.live) Text(sensor.message)
-        if (!sensor.active) {
-            TextButton(onClick = { help = !help }) { Text("Connection help") }
-            if (help) TextButton(onClick = connection::openWifiSettings) { Text("Open Wi-Fi settings") }
-        }
-    }
+    val state by controller.state.collectAsState()
+    SensorConnectionControls(controller.connection, scaleConfirmed = true, busy = state.busy, disconnect = { controller.interrupt() })
 }
 
 internal fun heelPressureComparison(sensor: WearableState): String? {

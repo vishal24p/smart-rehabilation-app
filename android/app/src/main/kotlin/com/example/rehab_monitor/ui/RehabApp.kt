@@ -70,6 +70,7 @@ import kotlinx.coroutines.launch
                                     Text(labels[destination], style = MaterialTheme.typography.headlineMedium)
                                     when (destination) {
                                         1 -> ExerciseReferenceScreen(connection, store)
+                                        2 -> LiveSensorScreen(connection, store)
                                         3 -> SettingsScreen(connection, store)
                                         else -> Text("Connect your wearable to begin.", style = MaterialTheme.typography.bodyLarge)
                                     }
