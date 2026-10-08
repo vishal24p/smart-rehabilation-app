@@ -34,9 +34,7 @@ import kotlinx.coroutines.launch
         if (destination == next || workout != null || gait || reviewing) return
         scope.launch { if (destination != 0) connection.disconnect(); destination = next }
     }
-    BackHandler(destination != 0 || gait) {
-        if (gait) scope.launch { connection.disconnect(); gait = false } else navigate(0)
-    }
+    BackHandler(destination != 0 && !gait) { navigate(0) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
         Scaffold(contentWindowInsets = WindowInsets.safeDrawing, bottomBar = {
@@ -58,12 +56,13 @@ import kotlinx.coroutines.launch
                     val route = if (workout != null) "workout" else if (gait) "gait" else "tab-$destination"
                     savedScreens.SaveableStateProvider(route) {
                         val scroll = rememberScrollState()
+                        LaunchedEffect(gait) { if (gait) scroll.scrollTo(0) }
                         val routeChanged: () -> Unit = { scope.launch { scroll.scrollTo(0) }; Unit }
                         Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().fillMaxHeight().verticalScroll(scroll).padding(24.dp).imePadding(),
                             verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             when {
                                 workout != null -> WorkoutSessionScreen(workout!!, store, onFinished = { workout = null }, onRouteChanged = routeChanged)
-                                gait -> { Text("Gait analysis", style = MaterialTheme.typography.headlineMedium); Text("Connect your wearable to begin.") }
+                                gait -> GaitSessionScreen(connection, store, onBack = { gait = false })
                                 destination == 0 -> SessionHomeScreen(connection, store, onWorkout = { workout = it }, onGait = { gait = true },
                                     onReviewingChanged = { reviewing = it }, onRouteChanged = routeChanged)
                                 else -> {
