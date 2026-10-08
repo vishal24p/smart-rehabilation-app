@@ -49,6 +49,22 @@ class GaitStateTest {
         } finally { form.dispose() }
     }
 
+    @Test fun oneConfigureRestoresCalibrationAfterInterruptedWithUsableLiveChannels() = runTest {
+        val sent = mutableListOf<String>()
+        val connection = WearableController(this, {}, { null }, {
+            sent.add(it["action"] as String); json(gaitAnalytics("setup"))
+        }, {}, { 0 })
+        val form = GaitSessionState(connection, { null }, { it })
+        try {
+            connection.connect(); connection.acceptEvent(json(gaitSample("interrupted"))); select(form)
+            assertTrue(form.enabled); assertTrue(form.setupValid); assertFalse(form.canCalibrate)
+            form.configure()
+            assertEquals(listOf("gait_configure"), sent)
+            assertEquals("setup", form.state)
+            assertTrue(form.configured); assertTrue(form.canCalibrate)
+        } finally { form.dispose() }
+    }
+
     @Test fun invalidDistanceToleranceAndAbsentBaselineBlockManualStarts() = runTest {
         val sent = mutableListOf<Map<String, Any?>>()
         val connection = WearableController(this, {}, { null }, { sent.add(it); json(gaitAnalytics()) }, {}, { 0 })
@@ -149,27 +165,29 @@ class GaitStateTest {
     }
 
     @Test fun rapidLossEditCancelAndDisposalInvalidateDelayedConfigureAcknowledgement() = runTest {
-        for (loss in listOf("connection", "interrupted", "channels", "axis", "ranges", "mounting", "mapping", "dispose")) {
-            val gate = CompletableDeferred<String>()
-            val connection = WearableController(this, {}, { null }, { gate.await() }, {}, { 0 })
-            val form = GaitSessionState(connection, { null }, { it })
-            try {
-                connection.connect(); connection.acceptEvent(json(gaitSample())); select(form)
-                val request = launch { form.configure() }; runCurrent()
-                when (loss) {
-                    "connection" -> connection.acceptEvent("""{"type":"status","status":"reconnecting"}""")
-                    "interrupted" -> emit(connection, "interrupted")
-                    "channels" -> connection.acceptEvent(json(gaitSample(time = 2) + mapOf("fsr_left" to null)))
-                    "axis" -> form.chooseAxis(true, 0)
-                    "ranges" -> form.confirmRanges(false)
-                    "mounting" -> form.confirmMounting(false)
-                    "mapping" -> form.confirmMapping(false)
-                    else -> form.dispose()
-                }
-                connection.acceptEvent(json(gaitSample(time = 3)))
-                gate.complete(json(gaitAnalytics())); request.join(); assertFalse("Stale ack after $loss", form.configured)
-                val replacement = GaitSessionState(connection, { null }, { it }); assertFalse(replacement.configured); replacement.dispose()
-            } finally { form.dispose() }
+        for (initial in listOf("setup", "interrupted")) {
+            for (loss in listOf("connection", "interrupted", "channels", "axis", "ranges", "mounting", "mapping", "dispose")) {
+                val gate = CompletableDeferred<String>()
+                val connection = WearableController(this, {}, { null }, { gate.await() }, {}, { 0 })
+                val form = GaitSessionState(connection, { null }, { it })
+                try {
+                    connection.connect(); connection.acceptEvent(json(gaitSample(initial))); select(form)
+                    val request = launch { form.configure() }; runCurrent()
+                    when (loss) {
+                        "connection" -> connection.acceptEvent("""{"type":"status","status":"reconnecting"}""")
+                        "interrupted" -> { if (initial == "interrupted") emit(connection, "setup"); emit(connection, "interrupted") }
+                        "channels" -> connection.acceptEvent(json(gaitSample(time = 2) + mapOf("fsr_left" to null)))
+                        "axis" -> form.chooseAxis(true, 0)
+                        "ranges" -> form.confirmRanges(false)
+                        "mounting" -> form.confirmMounting(false)
+                        "mapping" -> form.confirmMapping(false)
+                        else -> form.dispose()
+                    }
+                    connection.acceptEvent(json(gaitSample(time = 3)))
+                    gate.complete(json(gaitAnalytics())); request.join(); assertFalse("Stale ack from $initial after $loss", form.configured)
+                    val replacement = GaitSessionState(connection, { null }, { it }); assertFalse(replacement.configured); replacement.dispose()
+                } finally { form.dispose() }
+            }
         }
     }
 

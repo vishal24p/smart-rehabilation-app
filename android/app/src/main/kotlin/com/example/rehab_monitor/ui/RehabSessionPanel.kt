@@ -32,9 +32,12 @@ internal class LegacySetupState(private val connection: WearableController) {
     val setupValid get() = motionPresent && rangesConfirmed && mountingConfirmed &&
         thighAxis in 0..2 && shinAxis in 0..2 && thighSign in setOf(1, -1) && shinSign in setOf(1, -1)
     val canCalibrateMotion get() = enabled && configured && setupValid
+    private var sensorConditions = Triple(sensor.status, motionPresent, sensor.analytics?.state)
     private val listener: (WearableState) -> Unit = { value ->
-        if (value.status != WearableStatus.live || !motionPresent ||
-            value.analytics?.state in setOf(RehabState.interrupted, RehabState.needsCalibration)) invalidate()
+        val conditions = Triple(value.status, motionPresent, value.analytics?.state)
+        if (conditions != sensorConditions && (value.status != WearableStatus.live || !motionPresent ||
+            value.analytics?.state in setOf(RehabState.interrupted, RehabState.needsCalibration))) invalidate()
+        sensorConditions = conditions
     }
     init { connection.addListener(listener) }
 

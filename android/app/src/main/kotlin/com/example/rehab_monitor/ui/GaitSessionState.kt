@@ -45,8 +45,12 @@ internal class GaitSessionState(
     val comparisonEnabled get() = startEnabled && baseline != null
     val saveEnabled get() = editable && !loading && !loadFailed && state == "reference_ready" &&
         analytics?.referencePreview?.let { it.recordedAt != baseline?.recordedAt } == true
+    private var sensorConditions = Triple(sensor.status, channelsPresent, sensor.gait?.state)
     private val listener: (WearableState) -> Unit = { value ->
-        if (value.status != WearableStatus.live || !channelsPresent || value.gait?.state == "interrupted") invalidate()
+        val conditions = Triple(value.status, channelsPresent, value.gait?.state)
+        if (conditions != sensorConditions &&
+            (value.status != WearableStatus.live || !channelsPresent || value.gait?.state == "interrupted")) invalidate()
+        sensorConditions = conditions
         value.gait?.summary?.let { frozenSummary = it }
     }
     init { frozenSummary = sensor.gait?.summary; connection.addListener(listener) }

@@ -40,6 +40,27 @@ class LiveSensorStateTest {
         } finally { form.dispose() }
     }
 
+    @Test fun oneConfigureRestoresMotionCalibrationAfterInterrupted() = assertConfigureRecovery("interrupted")
+
+    @Test fun oneConfigureRestoresMotionCalibrationAfterNeedsCalibration() = assertConfigureRecovery("needs_calibration")
+
+    private fun assertConfigureRecovery(state: String) = runTest {
+        val sent = mutableListOf<String>()
+        val connection = WearableController(this, {}, { null }, {
+            sent.add(it["action"] as String); json(analytics("setup"))
+        }, {}, { 0 })
+        val form = LegacySetupState(connection)
+        try {
+            connection.connect(); connection.acceptEvent(json(sample() + ("analytics" to analytics(state))))
+            form.rangesConfirmed = true; select(form)
+            assertTrue(form.enabled); assertTrue(form.setupValid); assertFalse(form.canCalibrateMotion)
+            form.configure()
+            assertEquals(listOf("configure"), sent)
+            assertEquals(RehabState.setup, connection.state.value.analytics?.state)
+            assertTrue("Recovery from $state", form.configured); assertTrue(form.canCalibrateMotion)
+        } finally { form.dispose() }
+    }
+
     @Test fun heelCapturesStayEnabledWithoutRangesAxesOrShin() = runTest {
         val connection = WearableController(this, {}, { null }, { json(analytics()) }, {}, { 0 })
         val form = LegacySetupState(connection)
@@ -53,28 +74,33 @@ class LiveSensorStateTest {
     }
 
     @Test fun delayedConfigureCannotSurviveLostAndReturnedMotionOrCalibration() = runTest {
-        for (loss in listOf("motion", "connection", "interrupted", "needs_calibration", "edit", "ranges")) {
-            val gate = CompletableDeferred<String>()
-            val connection = WearableController(this, {}, { null }, { gate.await() }, {}, { 0 })
-            val form = LegacySetupState(connection)
-            try {
-                connection.connect(); connection.acceptEvent(json(sample()))
-                form.rangesConfirmed = true; select(form)
-                val request = launch { form.configure() }; runCurrent()
-                assertFalse(form.enabled)
-                when (loss) {
-                    "motion" -> connection.acceptEvent(json(sample(2) + mapOf("shin_accel" to null, "shin_gyro" to null)))
-                    "connection" -> connection.acceptEvent("""{"type":"status","status":"reconnecting"}""")
-                    "edit" -> form.chooseSign(true, -1)
-                    "ranges" -> form.rangesConfirmed = false
-                    else -> connection.acceptEvent(json(mapOf("type" to "analytics", "analytics" to analytics(loss))))
-                }
-                // Both events arrive before Compose could collect a frame. Ordered listeners must see loss.
-                connection.acceptEvent(json(sample(3) + ("analytics" to analytics())))
-                gate.complete(json(analytics())); request.join()
-                assertFalse("Stale acknowledgement after $loss", form.configured)
-                assertFalse(form.canCalibrateMotion)
-            } finally { form.dispose() }
+        for (initial in listOf("setup", "interrupted", "needs_calibration")) {
+            for (loss in listOf("motion", "connection", "interrupted", "needs_calibration", "edit", "ranges")) {
+                val gate = CompletableDeferred<String>()
+                val connection = WearableController(this, {}, { null }, { gate.await() }, {}, { 0 })
+                val form = LegacySetupState(connection)
+                try {
+                    connection.connect(); connection.acceptEvent(json(sample() + ("analytics" to analytics(initial))))
+                    form.rangesConfirmed = true; select(form)
+                    val request = launch { form.configure() }; runCurrent()
+                    assertFalse(form.enabled)
+                    when (loss) {
+                        "motion" -> connection.acceptEvent(json(sample(2) + mapOf("shin_accel" to null, "shin_gyro" to null)))
+                        "connection" -> connection.acceptEvent("""{"type":"status","status":"reconnecting"}""")
+                        "edit" -> form.chooseSign(true, -1)
+                        "ranges" -> form.rangesConfirmed = false
+                        else -> {
+                            if (initial == loss) connection.acceptEvent(json(mapOf("type" to "analytics", "analytics" to analytics())))
+                            connection.acceptEvent(json(mapOf("type" to "analytics", "analytics" to analytics(loss))))
+                        }
+                    }
+                    // Both events arrive before Compose could collect a frame. Ordered listeners must see loss.
+                    connection.acceptEvent(json(sample(3) + ("analytics" to analytics())))
+                    gate.complete(json(analytics())); request.join()
+                    assertFalse("Stale acknowledgement from $initial after $loss", form.configured)
+                    assertFalse(form.canCalibrateMotion)
+                } finally { form.dispose() }
+            }
         }
     }
 
