@@ -1,15 +1,15 @@
 # Rehab monitor
 
 Native Kotlin/Jetpack Compose Android app with embedded Python processing. **Home** starts grouped
-**Squat** and **Sit-to-stand** sessions and shows saved history; **Register**,
-**Sensors**, and **Settings** provide references, diagnostics, and setup.
+**Squat** and **Sit-to-stand** sessions and shows saved history; **Sensors** provides
+diagnostics and **Settings** provides setup and the **Register exercise** page.
 One thigh MPU estimates standing-relative thigh tilt and bend-return repetitions.
 SQLite stores exercise references, settings, and workout results. Outputs are prototype
 estimates, not clinical accuracy, diagnosis or recovery scores.
 
 ## Healthy-thigh references and exercise sessions
 
-1. Open **Register**, choose the exercise, and connect the wearable.
+1. Open **Settings → Register exercise**, choose the exercise, and connect the wearable.
 2. Tap **Record reference** with the MPU on the healthy thigh.
    Stand still during the large **3 → 2 → 1** session-zero countdown. It completes
    only after three seconds and at least 60 stable samples; motion resets it.
@@ -78,11 +78,15 @@ during movement; no bend or return holds are required.
    unloaded and still for two seconds. At least 40 stable samples are required;
    missing, unstable, or clipped readings fail capture. The 10-bit baseline saves
    locally and restores on connection. Recapture after sensor placement changes.
-6. **Disconnect**, switching away from Sensors/Register/Settings, or backgrounding
+6. **Disconnect**, switching away from Sensors or Settings, or backgrounding
    stops readings/retries. Returning requires connecting again. A grouped workout
    keeps its connection between exercise routes; backgrounding interrupts its active
    exercise. Saved settings/references/results persist, but live counting and session
    zero do not run in the background. Zero is set again for each exercise.
+   **Register exercise** hides main navigation; **Back to Settings** or Android Back
+   returns after any remaining recording is cancelled. Failed cancellation stays
+   on registration for retry. Settings edits and connection survive this return;
+   returning never saves a reference preview automatically.
 
 Python runs inside the installed APK. No laptop, cloud server, internet or phone
 Python installation is required during a session. Building downloads dependencies.

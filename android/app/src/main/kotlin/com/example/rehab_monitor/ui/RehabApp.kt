@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
@@ -26,19 +25,20 @@ import kotlinx.coroutines.launch
     var workout by remember { mutableStateOf<WorkoutController?>(null) }
     var gait by rememberSaveable { mutableStateOf(false) }
     var reviewing by remember { mutableStateOf(false) }
+    var registration by remember { mutableStateOf(false) }
     val savedScreens = rememberSaveableStateHolder()
-    val labels = listOf("Home", "Register", "Sensors", "Settings")
-    val icons = listOf(Icons.Default.Home, Icons.Default.Add, Icons.Default.Info, Icons.Default.Settings)
+    val labels = listOf("Home", "Sensors", "Settings")
+    val icons = listOf(Icons.Default.Home, Icons.Default.Info, Icons.Default.Settings)
     val scope = rememberCoroutineScope()
     fun navigate(next: Int) {
-        if (destination == next || workout != null || gait || reviewing) return
+        if (destination == next || workout != null || gait || reviewing || registration) return
         scope.launch { if (destination != 0) connection.disconnect(); destination = next }
     }
-    BackHandler(destination != 0 && !gait) { navigate(0) }
+    BackHandler(destination != 0 && !gait && !registration) { navigate(0) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
         Scaffold(contentWindowInsets = WindowInsets.safeDrawing, bottomBar = {
-            if (!wide && workout == null && !gait && !reviewing) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            if (!wide && workout == null && !gait && !reviewing && !registration) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 labels.forEachIndexed { index, label ->
                     NavigationBarItem(selected = destination == index, onClick = { navigate(index) },
                         icon = { Icon(icons[index], contentDescription = null) }, label = { Text(label) })
@@ -46,7 +46,7 @@ import kotlinx.coroutines.launch
             }
         }) { padding ->
             Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-                if (wide && workout == null && !gait && !reviewing) NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                if (wide && workout == null && !gait && !reviewing && !registration) NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                     labels.forEachIndexed { index, label ->
                         NavigationRailItem(selected = destination == index, onClick = { navigate(index) },
                             icon = { Icon(icons[index], contentDescription = null) }, label = { Text(label) })
@@ -66,11 +66,10 @@ import kotlinx.coroutines.launch
                                 destination == 0 -> SessionHomeScreen(connection, store, onWorkout = { workout = it }, onGait = { gait = true },
                                     onReviewingChanged = { reviewing = it }, onRouteChanged = routeChanged)
                                 else -> {
-                                    Text(labels[destination], style = MaterialTheme.typography.headlineMedium)
+                                    if (!registration) Text(labels[destination], style = MaterialTheme.typography.headlineMedium)
                                     when (destination) {
-                                        1 -> ExerciseReferenceScreen(connection, store)
-                                        2 -> LiveSensorScreen(connection, store)
-                                        3 -> SettingsScreen(connection, store)
+                                        1 -> LiveSensorScreen(connection, store)
+                                        2 -> SettingsScreen(connection, store, onRegistrationChanged = { registration = it }, onRouteChanged = routeChanged)
                                         else -> Text("Connect your wearable to begin.", style = MaterialTheme.typography.bodyLarge)
                                     }
                                 }

@@ -9,7 +9,9 @@ colors:
   sage: "#47664F"
   pale-sage: "#EAF1EB"
 typography:
-  family: Manrope
+  family: Android system sans-serif
+  body-label-weight: medium
+  title-heading-weight: semibold
   scale: Material 3
 layout:
   maximum-content-width: 480dp
@@ -30,10 +32,11 @@ or an em dash/reason for unavailable values.
 
 ## Typography and assets
 
-Manrope is bundled at `android/app/src/main/res/font/manrope.ttf` and applied to
-all Material typography roles. Use those roles rather than hard-coded text sizes;
-preserve Android font scaling. Font source/license remain in `assets/fonts/`.
-SDK Material icons label the four navigation destinations; Android mipmap
+Android system sans-serif applies to all Material typography roles: medium body/labels
+and semibold titles/headings. Existing Material sizes and Android font scaling remain.
+Use those roles rather than hard-coded text sizes. Bundled Manrope and its source/license
+remain as unused assets in `android/app/src/main/res/font/` and `assets/fonts/`.
+SDK Material icons label Home, Sensors and Settings; Android mipmap
 resources supply the launcher icon.
 
 `assets/brand/rehab-mark.svg` remains the original single-color vector source
@@ -45,7 +48,8 @@ destination text; no header SVG rendering or animated mark is implemented.
 `ui/RehabApp.kt` owns one vertical content scroll, constrained to 480dp, with 24dp
 padding and 16dp section spacing. It consumes safe drawing insets and provides
 keyboard padding. Phones use Material bottom navigation; widths at least 600dp
-use a navigation rail. Workout, gait and saved-detail routes hide shell navigation
+use a navigation rail. Settings opens Register exercise as a child and retains its
+form and connection owner. Workout, gait, registration and saved-detail routes hide shell navigation
 while their own Back/save barriers apply. Actual child/detail entry resets scroll.
 
 Material buttons, outlined fields, dropdowns and checkboxes carry native semantics

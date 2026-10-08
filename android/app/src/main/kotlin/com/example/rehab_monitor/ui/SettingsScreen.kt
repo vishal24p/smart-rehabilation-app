@@ -1,5 +1,6 @@
 package com.example.rehab_monitor.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -89,15 +90,53 @@ internal class SettingsScreenState(private val loadSettings: suspend () -> AppSe
     }
 }
 
-@Composable fun SettingsScreen(connection: WearableController, store: RehabStore) {
+@Composable fun SettingsScreen(connection: WearableController, store: RehabStore,
+    onRegistrationChanged: (Boolean) -> Unit = {}, onRouteChanged: () -> Unit = {}) {
     val form = remember(connection, store) { SettingsScreenState(store::loadSettings, store::saveSettings) }
     LaunchedEffect(form) { form.load() }
     RouteConnectionEffect(connection)
-    SettingsContent(connection, form)
+    SettingsRouteContent(connection, form,
+        { ReferenceScreenState(exerciseNames.keys.first(), store::loadReferences, store::saveReference) },
+        onRegistrationChanged, onRouteChanged)
+}
+
+@Composable internal fun SettingsRouteContent(connection: WearableController, form: SettingsScreenState,
+    referenceForm: () -> ReferenceScreenState, onRegistrationChanged: (Boolean) -> Unit = {}, onRouteChanged: () -> Unit = {}) {
+    var registration by remember { mutableStateOf(false) }
+    val sensor by connection.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    val registrationChanged by rememberUpdatedState(onRegistrationChanged)
+    SideEffect { registrationChanged(registration) }
+    DisposableEffect(Unit) { onDispose { registrationChanged(false) } }
+    if (registration) {
+        val reference = remember(connection, form) { referenceForm() }
+        val returning = remember { InlineReferenceReturnState() }
+        LaunchedEffect(reference) { reference.load() }
+        val busy = reference.loading || reference.saving || sensor.commandPending
+        fun leaveReference() {
+            scope.launch {
+                if (returning.leave(connection, reference.loading || reference.saving)) {
+                    registration = false; onRouteChanged()
+                }
+            }
+        }
+        BackHandler { leaveReference() }
+        OutlinedButton(onClick = { leaveReference() },
+            enabled = returning.canLeave(connection, busy),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Back to Settings") }
+        returning.error?.let { StatusText(it) }
+        ReferenceContent(connection, reference)
+    } else {
+        SettingsContent(connection, form, onRegister = {
+            if (!form.busy && !connection.state.value.commandPending) {
+                registration = true; onRouteChanged()
+            }
+        })
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun SettingsContent(connection: WearableController, form: SettingsScreenState) {
+@Composable internal fun SettingsContent(connection: WearableController, form: SettingsScreenState, onRegister: (() -> Unit)? = null) {
     val sensor by connection.state.collectAsState()
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -122,6 +161,12 @@ internal class SettingsScreenState(private val loadSettings: suspend () -> AppSe
         }
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (onRegister != null) {
+            Text("Record healthy-leg exercise references for Squat and Sit-to-stand.")
+            FilledTonalButton(onClick = onRegister, enabled = !busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Register exercise") }
+            Spacer(Modifier.height(8.dp))
+        }
         Text("Injured leg", style = MaterialTheme.typography.titleLarge)
         Text("Choose the leg to highlight during exercises. You can change it anytime.")
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {

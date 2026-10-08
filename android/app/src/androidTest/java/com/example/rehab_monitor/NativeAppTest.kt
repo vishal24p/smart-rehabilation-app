@@ -18,7 +18,7 @@ import java.util.UUID
 
 class NativeAppTest {
     @get:Rule val compose = createComposeRule()
-    @Test fun firstLaunchShowsFourDestinationsAndEmptyStorage() = runBlocking {
+    @Test fun firstLaunchShowsThreeDestinationsAndEmptyStorage() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val store = RehabStore(ExerciseReferenceStore(context, "native_empty_${UUID.randomUUID()}.db"))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -29,7 +29,8 @@ class NativeAppTest {
             val controller = WearableController(scope, {}, { null }, { error("No sensor connected") }, {}, { 0 })
             compose.setContent { RehabTheme { RehabApp(controller, store) } }
             compose.waitUntil(5000) { compose.onAllNodesWithText("No sessions yet").fetchSemanticsNodes().isNotEmpty() }
-            for (label in listOf("Home", "Register", "Sensors", "Settings")) compose.onAllNodesWithText(label)[0].assertIsDisplayed()
+            for (label in listOf("Home", "Sensors", "Settings")) compose.onNode(hasText(label) and isSelectable()).assertIsDisplayed()
+            compose.onNode(hasText("Register") and isSelectable()).assertDoesNotExist()
             compose.onNodeWithText("No sessions yet").assertIsDisplayed()
             compose.onNodeWithText("Start session").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("78%").assertDoesNotExist()
@@ -58,7 +59,7 @@ class NativeAppTest {
         } finally { store.close() }
     }
 
-    @Test fun exclusiveTabsRetainActiveRegisterAcrossRailAndBottomResize() = runBlocking {
+    @Test fun settingsChildRetainsRecordingAndFormAcrossRailAndBottomResize() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val store = RehabStore(ExerciseReferenceStore(context, "native_resize_${UUID.randomUUID()}.db"))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -66,8 +67,9 @@ class NativeAppTest {
         var starts = 0
         var stops = 0
         val connection = WearableController(scope, {}, { stops++; null }, {
-            starts++
-            assertEquals("sit_to_stand", (it["config"] as Map<*, *>)["exercise_id"])
+            if (it["action"] == "thigh_cancel") return@WearableController JSONObject(RehabAnalytics(RehabState.setup, null, 0.0,
+                thigh = ThighAnalytics("idle")).toJson()).toString()
+            starts++; assertEquals("sit_to_stand", (it["config"] as Map<*, *>)["exercise_id"])
             JSONObject(RehabAnalytics(RehabState.setup, null, 0.0,
                 thigh = ThighAnalytics("zeroing", "sit_to_stand", zeroProgress = .4)).toJson()).toString()
         }, {}, { 0 })
@@ -77,10 +79,14 @@ class NativeAppTest {
                 val density = context.resources.displayMetrics.widthPixels / if (wide) 700f else 390f
                 CompositionLocalProvider(LocalDensity provides Density(density)) { RehabApp(connection, store) }
             } }
-            tab("Register").performClick()
-            compose.onNodeWithText("Register exercise").assertExists()
-            compose.onNodeWithText("Sensor details").assertDoesNotExist()
+            tab("Settings").performClick()
             assertTrue(tab("Home").fetchSemanticsNode().boundsInRoot.center.y < tab("Settings").fetchSemanticsNode().boundsInRoot.center.y)
+            compose.waitUntil(5000) { compose.onAllNodes(hasTestTag("squat-rep-target") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("squat-rep-target").performScrollTo().performTextReplacement("14")
+            compose.onNodeWithText("Register exercise").performScrollTo().performClick()
+            compose.onNodeWithText("Back to Settings").assertIsDisplayed()
+            tab("Home").assertDoesNotExist()
+            compose.onNodeWithText("Sensor details").assertDoesNotExist()
             compose.onNodeWithText("Squat").performScrollTo().performClick()
             compose.onNodeWithText("Sit-to-stand").performClick()
             compose.runOnIdle {
@@ -91,15 +97,27 @@ class NativeAppTest {
             compose.onNodeWithText("Record reference").performScrollTo().performClick()
             compose.onNodeWithText("Stand still").performScrollTo().assertIsDisplayed()
             compose.runOnIdle { wide = false }
-            tab("Register").assertIsSelected()
-            assertEquals(tab("Home").fetchSemanticsNode().boundsInRoot.center.y,
-                tab("Settings").fetchSemanticsNode().boundsInRoot.center.y, 1f)
+            tab("Home").assertDoesNotExist()
+            compose.onNodeWithText("Back to Settings").assertExists()
             compose.onNodeWithText("Sit-to-stand").assertExists()
             compose.onNodeWithText("Stand still").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Cancel recording").assertExists()
             assertEquals(1, starts)
             assertEquals(0, stops)
             assertEquals(WearableStatus.live, connection.state.value.status)
+            compose.runOnIdle { wide = true }
+            compose.onNodeWithText("Stand still").performScrollTo().assertIsDisplayed()
+            assertEquals(1, starts)
+            assertEquals(0, stops)
+            compose.onNodeWithText("Back to Settings").performScrollTo().performClick()
+            tab("Settings").assertIsSelected()
+            compose.onNodeWithText("Register exercise").assertIsDisplayed()
+            compose.onNodeWithTag("squat-rep-target").assertTextContains("14")
+            assertEquals(0, stops)
+            assertTrue(store.loadReferences().isEmpty())
+            compose.runOnIdle { wide = false }
+            assertEquals(tab("Home").fetchSemanticsNode().boundsInRoot.center.y,
+                tab("Settings").fetchSemanticsNode().boundsInRoot.center.y, 1f)
             tab("Sensors").performClick()
             compose.onNodeWithText("Sensor details").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Register exercise").assertDoesNotExist()

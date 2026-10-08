@@ -20,9 +20,10 @@ accuracy, diagnosis, anatomical knee angles, validated form or recovery scores.
   saved results, and review/closure of unfinished sessions after restart.
   Saved targets are loaded at session creation; completed cycles save once.
   Failed saves retain the exact attempt and block continuation until retry succeeds.
-- **Register:** healthy-thigh standing zero, one complete movement/return,
+- **Settings → Register exercise:** healthy-thigh standing zero, one complete movement/return,
   measured preview and explicit reference save. Cancelled or failed replacement
-  keeps the previously saved reference.
+  keeps the previously saved reference. Visible/system Back returns to Settings
+  after cancellation succeeds, retaining Settings edits and its connection.
 - **Sensors:** real raw/scaled IMU readings, independently labelled heel readings,
   bounded ten-second graphs and diagnostics. Optional legacy signed-axis/range
   setup, unloaded/loaded heel captures, standing reference, two movement checks
@@ -56,8 +57,9 @@ firmware, CSV protocol, sensor side mapping and existing processing algorithms.
 
 ## Brand commitments
 
-White, calm, accessible mobile-first UI. Bundled Manrope, sage accents, clear
-labels, Material controls/icons, phone bottom navigation and a wide-screen rail.
+White, calm, accessible mobile-first UI. Android system sans-serif with medium
+body/labels and semibold headings, sage accents, clear labels and Material controls/icons.
+Home, Sensors and Settings use phone bottom navigation and a wide-screen rail.
 No fabricated dashboard results or decorative shader. Retain brand SVG source
 and font license. Native interaction/visual/accessibility acceptance requires
 device execution; compiled Compose tests do not prove it.
