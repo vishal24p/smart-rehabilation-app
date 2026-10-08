@@ -1,13 +1,15 @@
 package com.example.rehab_monitor
 
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.rehab_monitor.ui.RehabApp
 import com.example.rehab_monitor.ui.RehabTheme
 import kotlinx.coroutines.*
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -29,6 +31,11 @@ class NativeAppTest {
             compose.waitUntil(5000) { compose.onAllNodesWithText("No sessions yet").fetchSemanticsNodes().isNotEmpty() }
             for (label in listOf("Home", "Register", "Sensors", "Settings")) compose.onAllNodesWithText(label)[0].assertIsDisplayed()
             compose.onNodeWithText("No sessions yet").assertIsDisplayed()
+            compose.onNodeWithText("Start session").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("78%").assertDoesNotExist()
+            compose.onNodeWithText("Gait analysis").performScrollTo().performClick()
+            compose.onNodeWithText("Gait sensor setup").assertExists()
+            assertTrue(store.loadSessions().isEmpty())
         } finally { store.close(); scope.cancel() }
     }
     @Test fun existingVersionFourDatabaseReloadsThroughNativeModels() = runBlocking {
@@ -49,5 +56,55 @@ class NativeAppTest {
             assertEquals(20, store.loadSettings().repTargets["squat"])
             assertEquals(listOf(session), store.loadSessions())
         } finally { store.close() }
+    }
+
+    @Test fun exclusiveTabsRetainActiveRegisterAcrossRailAndBottomResize() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = RehabStore(ExerciseReferenceStore(context, "native_resize_${UUID.randomUUID()}.db"))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        var wide by mutableStateOf(true)
+        var starts = 0
+        var stops = 0
+        val connection = WearableController(scope, {}, { stops++; null }, {
+            starts++
+            assertEquals("sit_to_stand", (it["config"] as Map<*, *>)["exercise_id"])
+            JSONObject(RehabAnalytics(RehabState.setup, null, 0.0,
+                thigh = ThighAnalytics("zeroing", "sit_to_stand", zeroProgress = .4)).toJson()).toString()
+        }, {}, { 0 })
+        fun tab(label: String) = compose.onNode(hasText(label) and isSelectable())
+        try {
+            compose.setContent { RehabTheme {
+                val density = context.resources.displayMetrics.widthPixels / if (wide) 700f else 390f
+                CompositionLocalProvider(LocalDensity provides Density(density)) { RehabApp(connection, store) }
+            } }
+            tab("Register").performClick()
+            compose.onNodeWithText("Register exercise").assertExists()
+            compose.onNodeWithText("Sensor details").assertDoesNotExist()
+            assertTrue(tab("Home").fetchSemanticsNode().boundsInRoot.center.y < tab("Settings").fetchSemanticsNode().boundsInRoot.center.y)
+            compose.onNodeWithText("Squat").performScrollTo().performClick()
+            compose.onNodeWithText("Sit-to-stand").performClick()
+            compose.runOnIdle {
+                connection.connect()
+                connection.acceptEvent(JSONObject(SensorSample(1, false, listOf(0.0, 0.0, 1.0),
+                    listOf(0.0, 0.0, 0.0), null, null, 12, null, true).toJson() + mapOf("type" to "sample")).toString())
+            }
+            compose.onNodeWithText("Record reference").performScrollTo().performClick()
+            compose.onNodeWithText("Stand still").performScrollTo().assertIsDisplayed()
+            compose.runOnIdle { wide = false }
+            tab("Register").assertIsSelected()
+            assertEquals(tab("Home").fetchSemanticsNode().boundsInRoot.center.y,
+                tab("Settings").fetchSemanticsNode().boundsInRoot.center.y, 1f)
+            compose.onNodeWithText("Sit-to-stand").assertExists()
+            compose.onNodeWithText("Stand still").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Cancel recording").assertExists()
+            assertEquals(1, starts)
+            assertEquals(0, stops)
+            assertEquals(WearableStatus.live, connection.state.value.status)
+            tab("Sensors").performClick()
+            compose.onNodeWithText("Sensor details").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Register exercise").assertDoesNotExist()
+            assertEquals(WearableStatus.disconnected, connection.state.value.status)
+            assertTrue(stops >= 1)
+        } finally { store.close(); scope.cancel() }
     }
 }

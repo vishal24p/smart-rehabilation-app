@@ -1,9 +1,10 @@
 docs/
 .dart_tool/
 build/
-/coverage/
 __pycache__/
 *.py[cod]
-test/failures/
+.gradle/
 android/.kotlin/
+android/local.properties
+.superpowers/
 .codegraph/

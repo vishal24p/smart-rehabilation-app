@@ -1,6 +1,6 @@
 # Rehab monitor
 
-Flutter Android app with embedded Python processing. **Home** starts grouped
+Native Kotlin/Jetpack Compose Android app with embedded Python processing. **Home** starts grouped
 **Squat** and **Sit-to-stand** sessions and shows saved history; **Register**,
 **Sensors**, and **Settings** provide references, diagnostics, and setup.
 One thigh MPU estimates standing-relative thigh tilt and bend-return repetitions.
@@ -58,7 +58,11 @@ during movement; no bend or return holds are required.
 
 ## Phone setup
 
-1. Install the Android app using `flutter run` or the built debug APK.
+1. Build the debug APK with `android/gradlew.bat -p android :app:assembleDebug`.
+   With USB debugging enabled, install using
+   `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`.
+   Keep the existing installation and records; an in-place update requires a
+   compatible signing key/version. Do not uninstall to bypass an upgrade failure.
 2. Power the wearable. Open **Sensors** and tap **Connect wearable**.
 3. Accept Android permission/Wi-Fi prompts. Expected Wi-Fi: `REHAB`,
    password `rehab1234`. It provides no internet; stay connected to it.
@@ -115,7 +119,8 @@ Python installation is required during a session. Building downloads dependencie
    in-memory summary. Connection/quality loss or backgrounding interrupts the
    session, discards a partial cycle and retains completed results marked
    interrupted. Reconnect requires calibration again. A successful new Start
-   clears the prior summary; leaving the live route or terminating the app loses it.
+   clears the prior summary. It survives route exit while the app process remains
+   alive; process termination loses this in-memory summary.
 
 Calibration and detection thresholds are unvalidated engineering settings kept
 together in `android/app/src/main/python/rehab_session.py`. Compare sensor mounting,
@@ -241,20 +246,27 @@ The screen stays awake while the wearable connection is active; disconnect clear
 
 ## Build and checks
 
-Flutter, Android SDK/JDK 17 and local Python 3.11 are build requirements. Chaquopy
+Android SDK 36, JDK 17 and local Python 3.11 are build requirements. Chaquopy
 bundles Python 3.11 for arm64 phones/x86_64 emulators, minimum API 24. Preserve the
-current Android Gradle/Kotlin versions.
+current Gradle 8.14.1, AGP 8.11.1, Kotlin 2.2.20 and Chaquopy 17.0.0 versions.
+Open `android/` as the Android Studio Gradle project. Set `sdk.dir` in
+`android/local.properties`; no Flutter SDK is required. Kotlin/Compose uses
+Material 3 and SQLite `exercise_references.db` schema version 4. The package
+remains `com.example.rehab_monitor`, app version `1.2.0` / code `3`.
 
 ```powershell
-flutter pub get
 py -3.11 -m unittest discover -s test/python -v
-android/gradlew.bat -p android :app:testDebugUnitTest
-flutter analyze
-flutter test
-flutter build apk --debug
+py -3.11 -m unittest discover -s test/firmware -v
+android/gradlew.bat -p android :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:compileDebugAndroidTestKotlin --max-workers=2 '-Pkotlin.compiler.execution.strategy=in-process'
 # With a connected Android device/emulator:
 android/gradlew.bat -p android :app:connectedDebugAndroidTest
 ```
+
+The firmware suite needs a host C++ compiler. Build output is
+`android/app/build/outputs/apk/debug/app-debug.apk`; JVM results and lint reports
+are under `android/app/build/`. Android-test compilation checks source only;
+connected tests, API 24/API 36 lifecycle/permissions/insets and accessibility
+require an actual device/emulator. Physical acceptance below remains required.
 
 Physical acceptance: test permissions denied/retry, cellular off/on, wearable
 power loss/restart, Disconnect during retries, background/return and screen exit.
@@ -274,15 +286,17 @@ with `adb shell run-as com.example.rehab_monitor cat files/wearable-connection.l
 Android may expose only a generic connection failure; compare these timestamps
 with Android Wi-Fi system logs for association rejection details.
 
-Live UI: `lib/live_sensor_screen.dart`; channel state: `lib/wearable_connection.dart`.
-Calibration/session panel: `lib/rehab_session_panel.dart`.
-Thigh references/session controls: `lib/exercise_reference_screen.dart`,
-`lib/exercise_reference.dart`, and `lib/thigh_session_panel.dart`.
-Grouped workouts/history: `lib/workout_session.dart`, `lib/workout_session_screen.dart`,
-and `lib/session_home_screen.dart`; settings: `lib/app_settings.dart`, `lib/settings_screen.dart`.
-Android transport: `android/app/src/main/kotlin/com/example/rehab_monitor/`.
-SQLite storage/validation: `ExerciseReferenceStore.kt` and `WorkoutSessionPayload.kt`
-in that Android folder.
+Native source: `android/app/src/main/kotlin/com/example/rehab_monitor/`.
+`MainActivity.kt` supplies the real connection and store; `ui/RehabApp.kt` owns
+the phone tabs/wide rail and feature routes. Live UI/diagnostics:
+`ui/LiveSensorScreen.kt`; calibration: `ui/RehabSessionPanel.kt`.
+Thigh references/controls: `ExerciseReference.kt`, `ui/ExerciseReferenceScreen.kt`,
+`ui/ThighSessionPanel.kt`. Grouped workouts/history: `WorkoutController.kt`,
+`WorkoutSession.kt`, `ui/WorkoutSessionScreen.kt`, `ui/SessionHomeScreen.kt`.
+Settings: `AppSettings.kt`, `ui/SettingsScreen.kt`. Transport/state:
+`WearableConnection.kt`, `WearableStream.kt`, `WearableController.kt`.
+SQLite storage/validation: `RehabStore.kt`, `ExerciseReferenceStore.kt`,
+`WorkoutSessionPayload.kt`. Storage and Python processing run off the UI thread.
 Python parser: `android/app/src/main/python/rehab_sensor.py`;
 calculations/session state: `android/app/src/main/python/rehab_session.py` and
 `android/app/src/main/python/thigh_session.py`.
@@ -328,7 +342,8 @@ tests verify calculations and recovery, but real walking accuracy still needs vi
 annotated recordings and physical validation.
 
 Gait calculations: `android/app/src/main/python/gait_session.py`; DTO/store:
-`lib/gait_analysis.dart`; trial UI: `lib/gait_session_panel.dart`.
+`GaitAnalysis.kt` / `RehabStore.kt` in the native source folder; trial UI/state:
+`ui/GaitSessionScreen.kt` / `ui/GaitSessionState.kt`.
 
 ### ESP8266 shared-A0 integration
 

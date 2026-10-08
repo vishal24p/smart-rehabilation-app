@@ -1,4 +1,4 @@
-"""Validate the wearable CSV stream before exposing readings to Flutter."""
+"""Validate the wearable CSV stream before exposing readings to native Android."""
 
 import json
 import re

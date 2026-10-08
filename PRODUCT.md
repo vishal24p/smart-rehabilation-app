@@ -4,47 +4,60 @@
 
 ## Platform
 
-android
+Android only, minimum API 24. Kotlin, Jetpack Compose and Material 3, with Python
+3.11 embedded through Chaquopy. No cloud service, account or authentication.
 
 ## Users and purpose
 
-People checking wearable sensor readings during rehabilitation on an Android phone.
-Connect to ESP32 over local Wi-Fi, inspect thigh/shin/heel readings and run guided
-single-leg sit-to-stand sessions after verifying mounting and calibration.
-A separate sample dashboard illustrates exercise session review.
+People checking wearable readings and recording rehabilitation exercise sessions
+on an Android phone. The wearable supplies real thigh/shin IMU and heel or forefoot
+ADC readings over local Wi-Fi. Outputs are prototype estimates, not clinical
+accuracy, diagnosis, anatomical knee angles, validated form or recovery scores.
 
 ## Capabilities and constraints
 
-Flutter Android live sensor readings with Python embedded in the APK. ESP32 streams
-thigh/shin IMU readings and heel ADC over local Wi-Fi; show readings and a ten-second
-heel ADC graph. Guided setup requires confirmed IMU ranges and each board's signed
-hinge axis, followed by a stable standing reference and two movement trials.
-Optional unloaded/loaded heel captures calibrate sensor contact independently.
-Live analytics show estimated knee bend from standing, session ROM, detected
-stand → sit → stand cycles, last-cycle duration and heel-sensor contact.
+- **Home:** local-date calendar/history, grouped Squat and Sit-to-stand workouts,
+  saved results, and review/closure of unfinished sessions after restart.
+  Saved targets are loaded at session creation; completed cycles save once.
+  Failed saves retain the exact attempt and block continuation until retry succeeds.
+- **Register:** healthy-thigh standing zero, one complete movement/return,
+  measured preview and explicit reference save. Cancelled or failed replacement
+  keeps the previously saved reference.
+- **Sensors:** real raw/scaled IMU readings, independently labelled heel readings,
+  bounded ten-second graphs and diagnostics. Optional legacy signed-axis/range
+  setup, unloaded/loaded heel captures, standing reference, two movement checks
+  and manually started/ended two-MPU sessions remain available.
+- **Settings:** injured leg, whole-number targets from 1 to 1000 (default 10 each),
+  and stable unloaded heel baseline capture/save/restore (version 1, ADC 1023).
+- **Gait analysis:** separate Home entry, confirmed right-leg/bilateral forefoot
+  setup, captures and standing calibration, measured path distance, manual
+  baseline/comparison trials, explicit baseline replacement and editable tolerance.
+  Usable timing comparisons require at least ten same-foot stride intervals on
+  each side; strictly greater deviations determine Outside reference.
 
-Python owns calculations and processes every accepted frame; Android serializes
-commands off the UI thread and Flutter presents cumulative snapshots. Calibration
-cycles and partial session cycles do not count. Unavailable values stay unavailable.
-End freezes counts, ROM, active duration and completed-cycle times; interruptions
-retain completed results with an interrupted marker and require recalibration.
-Summaries live only in memory, clear on successful new Start, and are lost on live
-route exit or process termination. Foreground only; no auth, persistence or cloud.
+SQLite `exercise_references.db` schema version 4 stores references, settings,
+grouped workouts and one gait baseline. Existing records and legacy schemas are
+preserved. Legacy Sensors summaries are separate in-memory results: they survive
+route exit during the same app process and clear after successful new Start;
+process termination loses them. Live acquisition never resumes automatically.
 
-These are standing-relative prototype estimates and detected movement cycles,
-not clinical accuracy, anatomical extension, chair contact or recovery scores.
-Heel contact describes pressure at one sensor, not force, whole-foot loading or
-rep completion. Engineering thresholds and physical accuracy remain unvalidated;
-hardware mounting, manually observed cycles and reference-angle comparisons are
-required. Preserve ESP32 firmware, wiring and CSV format.
-Keep sample session review clearly distinct from actual live readings.
-Current sample: seated knee extension 16/20; supported sit to stand 12/16.
-Combined sample: 28/36, rounded to 78%. Preserve the current visual direction.
-Live Python/Wi-Fi support targets Android first; other Flutter platforms can
-still display the sample dashboard.
+Python owns sensor validation, calibration and calculations. Native workers
+serialize processing and database work off the UI thread. Missing/stale values
+remain unavailable. Backgrounding and route exits stop their owned connections;
+grouped workouts retain a connection between children. Completed results survive
+interruptions; partial cycles do not count.
+
+Heel shares/contact are local ADC proxies, not calibrated force, pressure,
+whole-leg loading or whole-foot stance. Gait forefoot loading is not verified heel
+strike/toe-off; anatomical stance/swing/double support remain unavailable. Speed
+and lengths are distance-derived trial averages. Mounting, thresholds, hardware
+and accuracy still need physical verification described in README. Preserve the
+firmware, CSV protocol, sensor side mapping and existing processing algorithms.
 
 ## Brand commitments
 
-User requests a white theme, real shader gradient with fine grain, new typography
-and logo treatment, consistent library icons, and mobile-first alignment.
-No emojis or repetitive decorative pills. The existing dark UI is rejected.
+White, calm, accessible mobile-first UI. Bundled Manrope, sage accents, clear
+labels, Material controls/icons, phone bottom navigation and a wide-screen rail.
+No fabricated dashboard results or decorative shader. Retain brand SVG source
+and font license. Native interaction/visual/accessibility acceptance requires
+device execution; compiled Compose tests do not prove it.
