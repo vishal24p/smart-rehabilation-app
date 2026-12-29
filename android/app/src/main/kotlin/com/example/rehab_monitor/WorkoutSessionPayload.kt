@@ -75,7 +75,7 @@ object WorkoutSessionPayload {
             val attempt = record(value, setOf("id", "exercise_id", "started_at", "ended_at", "result"))
             val attemptId = id(attempt["id"])
             require(seen.add(attemptId)) { "Duplicate exercise attempt." }
-            require(attempt["exercise_id"] in setOf("squat", "sit_to_stand")) { "Unsupported exercise." }
+            require(attempt["exercise_id"] in setOf("squat", "sit_to_stand", "knee_extension")) { "Unsupported exercise." }
             val attemptStart = timestamp(attempt["started_at"])
             val attemptEnd = timestamp(attempt["ended_at"])
             require(attemptStart >= previousEnd && attemptEnd >= attemptStart && (end == null || attemptEnd <= end)) { "Exercise timestamps are out of order." }

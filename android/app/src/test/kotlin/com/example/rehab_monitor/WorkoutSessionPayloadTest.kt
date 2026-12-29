@@ -56,4 +56,13 @@ class WorkoutSessionPayloadTest {
         val unknown = result() + mapOf("latest_peak_deg" to null, "difference_deg" to null)
         WorkoutSessionPayload.validate(session() + ("exercises" to listOf(attempt() + ("result" to unknown))))
     }
+
+    @Test fun session_accepts_knee_extension_exercise_id() {
+        val kneeAttempt = attempt() + ("exercise_id" to "knee_extension")
+        val kneeSession = session() + ("exercises" to listOf(kneeAttempt))
+        val validated = WorkoutSessionPayload.validate(kneeSession)
+        @Suppress("UNCHECKED_CAST")
+        val exercises = validated["exercises"] as List<Map<String, Any?>>
+        assertEquals("knee_extension", exercises.first()["exercise_id"])
+    }
 }

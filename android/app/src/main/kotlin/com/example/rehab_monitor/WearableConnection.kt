@@ -33,6 +33,7 @@ import java.net.Inet4Address
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONObject
+import com.example.rehab_monitor.dsp.RehabSessionEngine
 
 class WearableConnection(private val activity: Activity, private val event: (String) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
@@ -132,12 +133,13 @@ class WearableConnection(private val activity: Activity, private val event: (Str
     fun connect(scaleConfirmed: Boolean) {
         if (active) { status("error", "connection_busy", "Disconnect before starting another connection."); return }
         active = true
+        WearableConnectionManager.getInstance(activity.applicationContext).activeConnection = this
         activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         generation++
         diagnostic("connect_begin generation=$generation sdk=${Build.VERSION.SDK_INT} wifi_enabled=${wifi.isWifiEnabled}")
         startWifiDiagnostics()
         stoppedSnapshot = null
-        processing = RehabProcessing({ pythonProcessor(scaleConfirmed) }, { main.post(it) })
+        processing = RehabProcessing({ kotlinProcessor(scaleConfirmed) }, { main.post(it) })
         networkRetry = 0
         status("connecting", "requesting_wifi", "Connecting to REHAB…")
         val permissions = when {
@@ -216,7 +218,10 @@ class WearableConnection(private val activity: Activity, private val event: (Str
             override fun onAvailable(network: Network) = main.post {
                 diagnostic("wifi_available network=$network generation=$token current=${active && token == generation}")
                 if (active && token == generation && stream == null &&
-                    (joinedNetwork == null || joinedNetwork == network)) startStream(network, token)
+                    (joinedNetwork == null || joinedNetwork == network)) {
+                    runCatching { connectivity.bindProcessToNetwork(network) }
+                    startStream(network, token)
+                }
             }.let { Unit }
             override fun onUnavailable() = main.post {
                 diagnostic("wifi_unavailable generation=$token current=${active && token == generation}")
@@ -286,7 +291,7 @@ class WearableConnection(private val activity: Activity, private val event: (Str
                 queue.dispatchCurrent(socketToken) {
                     if (active && token == generation && queue === processing) {
                         if (payload.contains("\"type\":\"sample\"")) networkRetry = 0
-                        event(payload)
+                        notifyEvent(payload)
                         if (payload.contains("\"status\":\"error\"")) {
                             finishConnection("Sensor stream stopped.")
                         }
@@ -295,6 +300,11 @@ class WearableConnection(private val activity: Activity, private val event: (Str
             },
             diagnostic = if (BuildConfig.DEBUG) { message -> diagnostic(message) } else null,
         ).also { it.start() }
+    }
+
+    fun sessionCommand(action: String, config: Map<*, *>? = null, completion: (Result<String>) -> Unit = {}) {
+        val args = if (config != null) mapOf("action" to action, "config" to config) else mapOf("action" to action)
+        sessionCommand(args, completion)
     }
 
     fun sessionCommand(arguments: Any?, completion: (Result<String>) -> Unit) {
@@ -330,9 +340,15 @@ class WearableConnection(private val activity: Activity, private val event: (Str
             finalStatus = { status("disconnected", "disconnected", "Wearable disconnected.") }, completion = completion)
     }
 
+    private fun notifyEvent(payload: String) {
+        event(payload)
+        WearableConnectionManager.getInstance(activity.applicationContext).emitEvent(payload)
+    }
+
     private fun finishConnection(reason: String, finalStatus: () -> Unit = {}, completion: (String?) -> Unit = {}) {
         diagnostic("finish reason=$reason")
         activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        WearableConnectionManager.getInstance(activity.applicationContext).activeConnection = null
         val pendingClose = closing
         if (!active && processing == null && pendingClose != null) {
             val token = generation
@@ -360,6 +376,7 @@ class WearableConnection(private val activity: Activity, private val event: (Str
 
     private fun releaseResources() {
         diagnostic("resources_release generation=$generation network=$selectedNetwork")
+        runCatching { connectivity.bindProcessToNetwork(null) }
         wifiDiagnostics?.let { runCatching { activity.unregisterReceiver(it) } }
         wifiDiagnostics = null
         stream?.stop()
@@ -373,7 +390,15 @@ class WearableConnection(private val activity: Activity, private val event: (Str
         finishConnection(message, finalStatus = { status("error", code, message) })
     }
 
-    private fun analytics(snapshot: String) = event("{\"type\":\"analytics\",\"analytics\":$snapshot}")
+    private fun analytics(snapshot: String) = notifyEvent("{\"type\":\"analytics\",\"analytics\":$snapshot}")
+
+    private fun kotlinProcessor(scaleConfirmed: Boolean): RehabProcessing.Processor {
+        return RehabSessionEngine(
+            scaleConfirmed = scaleConfirmed,
+            context = activity.applicationContext,
+            onTrace = { payload, isSample -> traceThigh(payload, isSample) }
+        )
+    }
 
     /** Constructed on rehab-python; no Python startup, parser or command runs on main. */
     private fun pythonProcessor(scaleConfirmed: Boolean): RehabProcessing.Processor {
@@ -415,7 +440,7 @@ class WearableConnection(private val activity: Activity, private val event: (Str
         val payload = JSONObject().put("type", "status").put("status", state)
             .put("code", code).put("message", message).toString()
         diagnostic(payload)
-        event(payload)
+        notifyEvent(payload)
     }
 
     companion object {

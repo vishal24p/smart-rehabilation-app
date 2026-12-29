@@ -22,7 +22,7 @@ class MainActivity : FlutterActivity() {
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, "rehab/wearable/events")
             .setStreamHandler(object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) { sink = events }
-                override fun onCancel(arguments: Any?) { wearable.disconnect("event_cancel"); sink = null }
+                override fun onCancel(arguments: Any?) { sink = null }
             })
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "rehab/wearable")
             .setMethodCallHandler { call, result ->
@@ -67,8 +67,15 @@ class MainActivity : FlutterActivity() {
                             )
                         }
                     }
-                    "connect" -> { wearable.connect(call.argument<Boolean>("scaleConfirmed") ?: false); result.success(null) }
-                    "disconnect" -> wearable.disconnect { snapshot -> result.success(snapshot) }
+                    "connect" -> {
+                        wearable.connect(call.argument<Boolean>("scaleConfirmed") ?: false)
+                        WearableForegroundService.start(applicationContext)
+                        result.success(null)
+                    }
+                    "disconnect" -> {
+                        WearableForegroundService.stop(applicationContext)
+                        wearable.disconnect { snapshot -> result.success(snapshot) }
+                    }
                     "sessionCommand" -> wearable.sessionCommand(call.arguments) { response ->
                         response.fold(
                             onSuccess = { result.success(it) },
@@ -97,9 +104,11 @@ class MainActivity : FlutterActivity() {
         if (requestCode == WearableConnection.PERMISSION_REQUEST && ::wearable.isInitialized) wearable.permissionResult()
     }
 
-    override fun onStop() { if (::wearable.isInitialized) wearable.disconnect("onStop"); super.onStop() }
+    override fun onStop() {
+        super.onStop()
+    }
+
     override fun onDestroy() {
-        if (::wearable.isInitialized) wearable.disconnect("onDestroy")
         referenceWorker.execute { if (::references.isInitialized) references.close() }
         referenceWorker.shutdown()
         sink = null
